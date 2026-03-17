@@ -358,12 +358,7 @@ func (s *server) serveHTTPSConnection(raw net.Conn) {
 
 	name := clientHello.ServerName
 	if name != *domain {
-		tgt := s.pickTarget(clientHello.ServerName)
-
-		// Passthrough on even port, maybe you can replace it with some other logic somehow... later
-		if tgt != nil && (tgt.Port % 2) == 0 {
-			passThrough = true
-		}
+		passThrough = true
 	}
 
 	con := rawClientConn
