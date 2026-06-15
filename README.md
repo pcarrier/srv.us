@@ -9,17 +9,18 @@
 * [`echo`](#echo)
 * [`h`](#h)
 * [`d`](#d)
-* [`tarpit`](#tarpit)
 * [`r`](#r)
-* [Finding my IP](#finding-my-ip)
+* [`tarpit`](#tarpit)
 * [Hosting static websites](#hosting-static-websites)
+* [E-mail aliases, OAuth re-redirects, webhook inboxes, distributed semaphores](#e-mail-aliases-oauth-re-redirects-webhook-inboxes-distributed-semaphores)
+* [Finding my IP](#finding-my-ip)
 * [Donations](#donations)
 
 ## Exposing services
 
 Yet another solution to **expose any HTTP server to the Internet through a tunnel**.
 
-**Free & [fully open source](https://github.com/pcarrier/srv.us). Stable URLs derived from your SSH key. No accounts. Nothing to install outside [Windows](https://learn.microsoft.com/en-us/windows/terminal/tutorials/ssh).**
+**Free & [fully open source](https://github.com/xmit-co/srv.us). Stable URLs derived from your SSH key. No accounts. Nothing to install outside [Windows](https://learn.microsoft.com/en-us/windows/terminal/tutorials/ssh).**
 
 Got a server running on port 3000? Run `ssh srv.us -R 1:localhost:3000` and it'll respond with its public HTTPS URL(s), available until you close `ssh` with Ctrl-c or Ctrl-d, or get disconnected (see [Staying up](#staying-up)).
 
@@ -84,7 +85,7 @@ We reserve the right to access your endpoint in the handling of abuse reports.
 
 ### Implementation
 
-The [Go backend](https://github.com/pcarrier/srv.us/tree/main/backend) runs on as a systemd service on a single instance and uses certificates provisioned by [Let's Encrypt](https://letsencrypt) using a systemd timer with a corresponding service where `ExecStart=/snap/bin/certbot renew --agree-tos --manual --preferred-challenges=dns --post-hook /usr/local/bin/certbot-renewed --manual-auth-hook /usr/local/bin/certbot-auth` (`certbot-renewed` restarts the backend and `certbot-auth` integrates with CloudFlare's DNS API). I have [plans to scale](https://github.com/pcarrier/srv.us/issues/8) when it becomes necessary.
+The [Go backend](https://github.com/xmit-co/srv.us/tree/main/backend) runs on as a systemd service on a single instance and uses certificates provisioned by [Let's Encrypt](https://letsencrypt) using a systemd timer with a corresponding service where `ExecStart=/snap/bin/certbot renew --agree-tos --manual --preferred-challenges=dns --post-hook /usr/local/bin/certbot-renewed --manual-auth-hook /usr/local/bin/certbot-auth` (`certbot-renewed` restarts the backend and `certbot-auth` integrates with CloudFlare's DNS API). I have [plans to scale](https://github.com/xmit-co/srv.us/issues/8) when it becomes necessary.
 
 ### That's it?
 
@@ -140,13 +141,17 @@ Forever redirected. Useful to test agents.
 
 That download won't finish. [You've been warned](https://srv.us/tarpit).
 
-## Finding my IP
-
-Please take a look at [ident.me](https://www.ident.me).
-
 ## Hosting static websites
 
 Please take a look at [xmit.co](https://xmit.co).
+
+## E-mail aliases, OAuth re-redirects, webhook inboxes, distributed semaphores
+
+Please take a look at [cc.me](https://cc.me).
+
+## Finding my IP
+
+Please take a look at [ident.me](https://www.ident.me).
 
 ## Donations
 

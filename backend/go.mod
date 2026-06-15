@@ -1,4 +1,4 @@
-module github.com/pcarrier/srv.us/backend
+module github.com/xmit-co/srv.us/backend
 
 go 1.24
 
