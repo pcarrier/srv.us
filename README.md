@@ -4,6 +4,8 @@
 
 <h1 align="center"><tt>ssh srv.us</tt>:<br/>expose local services over TLS online<br/>(and unrelated small services)</h1>
 
+<p align="center">Provided by the <a href="https://xmit.dev">xmit dev team</a>.</p>
+
 * [Exposing services](#exposing-services)
 * [Sharing files](#sharing-files)
 * [`echo`](#echo)
@@ -14,7 +16,6 @@
 * [Hosting static websites](#hosting-static-websites)
 * [E-mail aliases, OAuth re-redirects, webhook inboxes, distributed semaphores](#e-mail-aliases-oauth-re-redirects-webhook-inboxes-distributed-semaphores)
 * [Finding my IP](#finding-my-ip)
-* [Donations](#donations)
 
 ## Exposing services
 
@@ -152,7 +153,3 @@ Please take a look at [cc.me](https://cc.me).
 ## Finding my IP
 
 Please take a look at [ident.me](https://www.ident.me).
-
-## Donations
-
-Please donate through [ko-fi](https://ko-fi.com/pcarrier/tip) or [GitHub](https://github.com/sponsors/pcarrier).
