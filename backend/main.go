@@ -357,7 +357,7 @@ func (s *server) serveHTTPSConnection(raw net.Conn) {
 	passThrough := false
 
 	name := clientHello.ServerName
-	if name != *domain {
+	if name != *domain && !strings.HasSuffix(name, "." + *domain) {
 		passThrough = true
 	}
 
