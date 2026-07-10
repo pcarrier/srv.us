@@ -273,46 +273,138 @@ func (s *server) serveHTTPS() {
 	}
 }
 
+// Read only to prevent golang tls handshake from going through
+type readOnlyConn struct {
+	reader io.Reader
+}
+
+func (conn readOnlyConn) Read(p []byte) (int, error)         { return conn.reader.Read(p) }
+func (conn readOnlyConn) Write(p []byte) (int, error)        { return 0, io.ErrClosedPipe }
+func (conn readOnlyConn) Close() error                       { return nil }
+func (conn readOnlyConn) LocalAddr() net.Addr                { return nil }
+func (conn readOnlyConn) RemoteAddr() net.Addr               { return nil }
+func (conn readOnlyConn) SetDeadline(t time.Time) error      { return nil }
+func (conn readOnlyConn) SetReadDeadline(t time.Time) error  { return nil }
+func (conn readOnlyConn) SetWriteDeadline(t time.Time) error { return nil }
+
+// Read client hello only (does not write anything)
+func readClientHello(reader io.Reader, cert tls.Certificate) (*tls.ClientHelloInfo, error) {
+	var hello *tls.ClientHelloInfo
+
+	err := tls.Server(readOnlyConn{reader: reader}, &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		GetConfigForClient: func(argHello *tls.ClientHelloInfo) (*tls.Config, error) {
+			hello = new(tls.ClientHelloInfo)
+			*hello = *argHello
+			return nil, nil
+		},
+	}).Handshake()
+
+	if hello == nil {
+		return nil, err
+	}
+
+	return hello, nil
+}
+
+// Wrapper connection from reader
+type readerConn struct {
+	reader io.Reader
+	conn   net.Conn
+}
+
+func (conn readerConn) Read(p []byte) (int, error)         { return conn.reader.Read(p) }
+func (conn readerConn) Write(p []byte) (int, error)        { return conn.conn.Write(p) }
+func (conn readerConn) Close() error                       { return conn.conn.Close() }
+func (conn readerConn) LocalAddr() net.Addr                { return conn.conn.LocalAddr() }
+func (conn readerConn) RemoteAddr() net.Addr               { return conn.conn.RemoteAddr() }
+func (conn readerConn) SetDeadline(t time.Time) error      { return conn.conn.SetDeadline(t) }
+func (conn readerConn) SetReadDeadline(t time.Time) error  { return conn.conn.SetReadDeadline(t) }
+func (conn readerConn) SetWriteDeadline(t time.Time) error { return conn.conn.SetWriteDeadline(t) }
+func (conn readerConn) CloseWrite() error {
+	if cw, ok := conn.conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return conn.conn.Close()
+}
+
+// Implements CloseWrite
+type ConnWithCloseWrite interface {
+	net.Conn
+	CloseWrite() error
+}
+
+// Peek bytes, not consume, allow to forward the handshake packet through tunnel
+func peekClientHello(conn net.Conn, cert tls.Certificate) (*tls.ClientHelloInfo, ConnWithCloseWrite, error) {
+	peekedBytes := new(bytes.Buffer)
+	hello, err := readClientHello(io.TeeReader(conn, peekedBytes), cert)
+	if err != nil {
+		return nil, nil, err
+	}
+	return hello, readerConn{
+		reader: io.MultiReader(peekedBytes, conn),
+		conn:   conn,
+	}, nil
+}
+
 func (s *server) serveHTTPSConnection(raw net.Conn) {
-	name := ""
+	defer raw.Close()
 
 	cert, err := tls.LoadX509KeyPair(*httpsChainPath, *httpsKeyPath)
 	if err != nil {
 		log.Println(err)
 	}
 
-	c := &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		GetConfigForClient: func(i *tls.ClientHelloInfo) (*tls.Config, error) {
-			name = i.ServerName
-			return nil, nil
-		},
-		NextProtos: []string{
-			"http/1.1",
-		},
-	}
-
-	https := tls.Server(raw, c)
-
-	defer func() {
-		_ = https.Close()
-	}()
-
-	if err := https.Handshake(); err != nil {
+	clientHello, rawClientConn, err := peekClientHello(raw, cert)
+	if err != nil {
 		return
 	}
 
-	if name == *domain {
-		err = s.serveRoot(https)
-		if err != nil {
-			log.Printf("root failed (%v)", err)
+	passThrough := false
+
+	name := clientHello.ServerName
+	if name != *domain && !strings.HasSuffix(name, "."+*domain) {
+		passThrough = true
+	}
+
+	con := rawClientConn
+
+	if !passThrough {
+		c := &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			GetConfigForClient: func(i *tls.ClientHelloInfo) (*tls.Config, error) {
+				name = i.ServerName
+				return nil, nil
+			},
+			NextProtos: []string{
+				"http/1.1",
+			},
 		}
-		return
+
+		https := tls.Server(rawClientConn, c)
+
+		defer func() {
+			_ = https.Close()
+		}()
+
+		if err := https.Handshake(); err != nil {
+			return
+		}
+
+		if name == *domain {
+			err = s.serveRoot(https)
+			if err != nil {
+				log.Printf("root failed (%v)", err)
+			}
+			return
+		}
+
+		con = https
 	}
 
 	tgt := s.pickTarget(name)
 	if tgt == nil {
-		_ = httpErrorOut(https, "503 Service Unavailable", "No tunnel available.")
+		_ = httpErrorOut(con, "503 Service Unavailable", "No tunnel available.")
 		return
 	}
 
@@ -324,7 +416,7 @@ func (s *server) serveHTTPSConnection(raw net.Conn) {
 	}))
 
 	if err != nil {
-		_ = httpErrorOut(https, "502 Bad Gateway", err.Error())
+		_ = httpErrorOut(con, "502 Bad Gateway", err.Error())
 		return
 	}
 
@@ -346,19 +438,19 @@ func (s *server) serveHTTPSConnection(raw net.Conn) {
 	}()
 
 	go func() {
-		b, err := io.Copy(https, sshChannel)
+		b, err := io.Copy(con, sshChannel)
 		log.Printf("%v:%s→%v xfer %d", tgt.Remote.RemoteAddr(), name, raw.RemoteAddr(), b)
 		if err != nil && !errors.Is(err, io.EOF) {
 			log.Printf("%v:%s→%v copy failed (%v)", tgt.Remote.RemoteAddr(), name, raw.RemoteAddr(), err)
 		}
-		if err := https.CloseWrite(); err != nil && !errors.Is(err, io.EOF) {
+		if err := con.CloseWrite(); err != nil && !errors.Is(err, io.EOF) {
 			log.Printf("%v:%s→%v close failed (%v)", tgt.Remote.RemoteAddr(), name, raw.RemoteAddr(), err)
 		}
 		wg.Done()
 	}()
 
 	go func() {
-		b, err := io.Copy(sshChannel, https)
+		b, err := io.Copy(sshChannel, con)
 		log.Printf("%v:%s←%v xfer %d", tgt.Remote.RemoteAddr(), name, raw.RemoteAddr(), b)
 		if err != nil && !errors.Is(err, io.EOF) {
 			log.Printf("%v:%s←%v copy failed (%v)", tgt.Remote.RemoteAddr(), name, raw.RemoteAddr(), err)
@@ -417,7 +509,7 @@ func (s *server) serveRoot(https *tls.Conn) error {
 		if err != nil {
 			_, _ = https.Write([]byte(fmt.Sprintf("HTTP/1.1 400 Bad Request\r\n\r\nFailed to read request body: %v", err)))
 			return fmt.Errorf("could not read request body: %w",
-			err)
+				err)
 		}
 		hash := sha1.Sum(content)
 		code := b32encoder.EncodeToString(hash[:])
