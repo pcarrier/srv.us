@@ -289,22 +289,22 @@ func (conn readOnlyConn) SetWriteDeadline(t time.Time) error { return nil }
 
 // Read client hello only (does not write anything)
 func readClientHello(reader io.Reader, cert tls.Certificate) (*tls.ClientHelloInfo, error) {
-        var hello *tls.ClientHelloInfo
+	var hello *tls.ClientHelloInfo
 
-        err := tls.Server(readOnlyConn{reader: reader}, &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			GetConfigForClient: func(argHello *tls.ClientHelloInfo) (*tls.Config, error) {
-					hello = new(tls.ClientHelloInfo)
-					*hello = *argHello
-					return nil, nil
-			},
-        }).Handshake()
+	err := tls.Server(readOnlyConn{reader: reader}, &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		GetConfigForClient: func(argHello *tls.ClientHelloInfo) (*tls.Config, error) {
+			hello = new(tls.ClientHelloInfo)
+			*hello = *argHello
+			return nil, nil
+		},
+	}).Handshake()
 
-        if hello == nil {
-                return nil, err
-        }
+	if hello == nil {
+		return nil, err
+	}
 
-        return hello, nil
+	return hello, nil
 }
 
 // Wrapper connection from reader
@@ -321,7 +321,12 @@ func (conn readerConn) RemoteAddr() net.Addr               { return conn.conn.Re
 func (conn readerConn) SetDeadline(t time.Time) error      { return conn.conn.SetDeadline(t) }
 func (conn readerConn) SetReadDeadline(t time.Time) error  { return conn.conn.SetReadDeadline(t) }
 func (conn readerConn) SetWriteDeadline(t time.Time) error { return conn.conn.SetWriteDeadline(t) }
-func (conn readerConn) CloseWrite() error                  { return conn.conn.Close() }
+func (conn readerConn) CloseWrite() error {
+	if cw, ok := conn.conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return conn.conn.Close()
+}
 
 // Implements CloseWrite
 type ConnWithCloseWrite interface {
@@ -331,18 +336,19 @@ type ConnWithCloseWrite interface {
 
 // Peek bytes, not consume, allow to forward the handshake packet through tunnel
 func peekClientHello(conn net.Conn, cert tls.Certificate) (*tls.ClientHelloInfo, ConnWithCloseWrite, error) {
-        peekedBytes := new(bytes.Buffer)
-        hello, err := readClientHello(io.TeeReader(conn, peekedBytes), cert)
-        if err != nil {
-                return nil, nil, err
-        }
-        return hello, readerConn{
-			reader: io.MultiReader(peekedBytes, conn),
-			conn: conn,
-		}, nil
+	peekedBytes := new(bytes.Buffer)
+	hello, err := readClientHello(io.TeeReader(conn, peekedBytes), cert)
+	if err != nil {
+		return nil, nil, err
+	}
+	return hello, readerConn{
+		reader: io.MultiReader(peekedBytes, conn),
+		conn:   conn,
+	}, nil
 }
 
 func (s *server) serveHTTPSConnection(raw net.Conn) {
+	defer raw.Close()
 
 	cert, err := tls.LoadX509KeyPair(*httpsChainPath, *httpsKeyPath)
 	if err != nil {
@@ -357,7 +363,7 @@ func (s *server) serveHTTPSConnection(raw net.Conn) {
 	passThrough := false
 
 	name := clientHello.ServerName
-	if name != *domain && !strings.HasSuffix(name, "." + *domain) {
+	if name != *domain && !strings.HasSuffix(name, "."+*domain) {
 		passThrough = true
 	}
 
@@ -503,7 +509,7 @@ func (s *server) serveRoot(https *tls.Conn) error {
 		if err != nil {
 			_, _ = https.Write([]byte(fmt.Sprintf("HTTP/1.1 400 Bad Request\r\n\r\nFailed to read request body: %v", err)))
 			return fmt.Errorf("could not read request body: %w",
-			err)
+				err)
 		}
 		hash := sha1.Sum(content)
 		code := b32encoder.EncodeToString(hash[:])
