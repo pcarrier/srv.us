@@ -6,6 +6,8 @@
 
 <p align="center">Provided by the <a href="https://xmit.dev">xmit dev team</a>.</p>
 
+<p align="center"><a href="https://docs.srv.us/abuse/">Report abuse</a></p>
+
 * [Exposing services](#exposing-services)
 * [Sharing files](#sharing-files)
 * [`echo`](#echo)
